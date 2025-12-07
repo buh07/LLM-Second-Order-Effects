@@ -36,7 +36,7 @@ class MathDatasetLoader:
         Path that contains the checked-out datasets/ directory.
     """
 
-    SUPPORTED_DATASETS = ("mawps", "camel_math")
+    SUPPORTED_DATASETS = ("mawps", "mawps_arithmetic", "camel_math")
 
     def __init__(self, datasets_root: Path | str = Path("datasets")) -> None:
         self.datasets_root = Path(datasets_root)
@@ -51,7 +51,9 @@ class MathDatasetLoader:
 
         dataset = dataset.lower()
         if dataset in {"mawps", "garrethlee_mawps"}:
-            iterator = self._iter_mawps(split=split)
+            iterator = self._iter_mawps(split=split, arithmetic_only=False)
+        elif dataset in {"mawps_arithmetic"}:
+            iterator = self._iter_mawps(split=split, arithmetic_only=True)
         elif dataset in {"camel_math", "camel-ai_math", "camel"}:
             iterator = self._iter_camel_math(split=split)
         else:
@@ -63,7 +65,10 @@ class MathDatasetLoader:
             return list(iterator)
         return [ex for _, ex in zip(range(limit), iterator)]
 
-    def _iter_mawps(self, split: str) -> Iterator[MathExample]:
+    _ARITH_REASONING = re.compile(r"^[0-9\s\+\-\*/=\(\)\.]+$")
+    _ARITH_NUMBER = re.compile(r"^-?[0-9]+(?:\.[0-9]+)?$")
+
+    def _iter_mawps(self, split: str, arithmetic_only: bool = False) -> Iterator[MathExample]:
         """Yield MAWPS problems from the parquet shards."""
 
         dataset_dir = self.datasets_root / "garrethlee_MAWPS" / "data"
@@ -75,15 +80,26 @@ class MathDatasetLoader:
                 "Ensure the dataset was cloned via git-lfs."
             )
         frame = pd.read_parquet(shard_path)
+        dataset_label = "mawps_arithmetic" if arithmetic_only else "mawps"
         for row in frame.itertuples(index=False):
             reasoning, final_answer = self._split_mawps_answer(row.answer)
+            prompt_text = str(row.question).strip()
+            if arithmetic_only:
+                if not (
+                    reasoning
+                    and self._ARITH_REASONING.fullmatch(reasoning.replace(",", ""))
+                    and final_answer
+                    and self._ARITH_NUMBER.fullmatch(final_answer.replace(",", ""))
+                ):
+                    continue
+                prompt_text = self._format_arithmetic_prompt(reasoning)
             yield MathExample(
-                dataset="mawps",
+                dataset=dataset_label,
                 split=split,
-                prompt=str(row.question).strip(),
+                prompt=prompt_text,
                 answer=final_answer,
                 reasoning=reasoning,
-                metadata={"raw_answer": str(row.answer).strip()},
+                metadata={"raw_answer": str(row.answer).strip(), "original_question": str(row.question).strip()},
             )
 
     def _iter_camel_math(self, split: str) -> Iterator[MathExample]:
@@ -144,3 +160,18 @@ class MathDatasetLoader:
         if not matches:
             return None
         return matches[-1]
+
+    @staticmethod
+    def _format_arithmetic_prompt(reasoning: str) -> str:
+        """Convert MAWPS reasoning text into a minimal arithmetic expression prompt."""
+
+        if not reasoning:
+            return ""
+        expr = reasoning.strip()
+        if "=" in expr:
+            expr = expr.split("=", 1)[0]
+        expr = expr.replace(",", "")
+        expr = re.sub(r"\s+", "", expr)
+        if not expr:
+            expr = reasoning.strip()
+        return expr

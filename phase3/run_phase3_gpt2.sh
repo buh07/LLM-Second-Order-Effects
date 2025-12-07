@@ -20,7 +20,12 @@ MAX_NEW_TOKENS=64
 BATCH_SIZE_REP=8
 NEURON_LIMIT=64
 OMP_COMPONENTS=16
-PROMPT_TEMPLATE=$'Solve the following problem and answer with just a number:\n{problem}\nAnswer:'
+PROMPT_TEMPLATE="$(cat <<'EOF'
+Solve the problem carefully. Use one or two short sentences to show the math, then finish with a line formatted exactly as 'Final Answer: <number>'.
+Problem: {problem}
+Reasoning:
+EOF
+)"
 
 log() {
   echo "[$(date --iso-8601=seconds)] $*"

@@ -14,7 +14,8 @@ if [[ ! -d "2OE_env" ]]; then
 fi
 
 source 2OE_env/bin/activate
-export CUDA_VISIBLE_DEVICES=2
+GPU_ID="${GPU_ID:-2}"
+export CUDA_VISIBLE_DEVICES="${GPU_ID}"
 export PYTHONPATH="${ROOT_DIR}${PYTHONPATH:+:${PYTHONPATH}}"
 
 LOGFILE="${ROOT_DIR}/phase3_gpt2.log"

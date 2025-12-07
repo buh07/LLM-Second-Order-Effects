@@ -1,6 +1,7 @@
 import argparse
 import json
 import random
+import re
 from pathlib import Path
 from typing import List, Tuple
 
@@ -33,20 +34,32 @@ def parse_args() -> argparse.Namespace:
 
 
 def build_prompt(example: MathExample) -> str:
+    if example.dataset == "mawps_arithmetic":
+        expr = example.prompt.strip()
+        return (
+            "Solve this expression exactly and respond with only the final number.\n"
+            f"Expression: {expr}\n"
+            "Answer:"
+        )
     return (
-        "Solve the following problem and answer with just a number:\n"
-        f"{example.prompt.strip()}\n"
-        "Answer:"
+        "Solve the problem carefully. Use one or two short sentences to show the math, "
+        "then finish with a line formatted exactly as 'Final Answer: <number>'.\n"
+        f"Problem: {example.prompt.strip()}\n"
+        "Reasoning:"
     )
 
 
 def extract_numeric_answer(text: str) -> str:
     if not text:
         return ""
-    numbers = [token for token in text.replace(",", " ").split() if any(ch.isdigit() for ch in token)]
-    if not numbers:
-        return text.strip().lower()
-    return numbers[-1].strip().lower()
+    final_match = re.search(r"final answer\s*:\s*([^\n\r]+)", text, flags=re.IGNORECASE)
+    search_region = final_match.group(1) if final_match else text
+    search_region = search_region.replace(",", " ")
+    number_match = re.search(r"[-+]?\d*\.?\d+(?:/\d+)?", search_region)
+    if number_match:
+        return number_match.group(0).strip()
+    tokens = [tok.strip() for tok in search_region.split() if tok.strip()]
+    return tokens[-1].lower() if tokens else ""
 
 
 def evaluate_model(
