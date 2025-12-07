@@ -1,0 +1,10 @@
+{"dataset": "mawps", "split": "train", "index": 0, "prompt": "Solve the following problem and answer with just a number:\nWhat is 2 + 3?\nAnswer:", "answer": "5"}
+{"dataset": "mawps", "split": "train", "index": 1, "prompt": "Solve the following problem and answer with just a number:\nWhat is 5 - 2?\nAnswer:", "answer": "3"}
+{"dataset": "mawps", "split": "train", "index": 2, "prompt": "Solve the following problem and answer with just a number:\nWhat is 4 * 3?\nAnswer:", "answer": "12"}
+{"dataset": "mawps", "split": "train", "index": 3, "prompt": "Solve the following problem and answer with just a number:\nWhat is 10 / 2?\nAnswer:", "answer": "5"}
+{"dataset": "mawps", "split": "train", "index": 4, "prompt": "Solve the following problem and answer with just a number:\nWhat is 7 + 8?\nAnswer:", "answer": "15"}
+{"dataset": "mawps", "split": "train", "index": 5, "prompt": "Solve the following problem and answer with just a number:\nWhat is 15 - 6?\nAnswer:", "answer": "9"}
+{"dataset": "mawps", "split": "train", "index": 6, "prompt": "Solve the following problem and answer with just a number:\nWhat is 3 * 6?\nAnswer:", "answer": "18"}
+{"dataset": "mawps", "split": "train", "index": 7, "prompt": "Solve the following problem and answer with just a number:\nWhat is 20 / 4?\nAnswer:", "answer": "5"}
+{"dataset": "mawps", "split": "train", "index": 8, "prompt": "Solve the following problem and answer with just a number:\nWhat is 9 + 4?\nAnswer:", "answer": "13"}
+{"dataset": "mawps", "split": "train", "index": 9, "prompt": "Solve the following problem and answer with just a number:\nWhat is 12 - 5?\nAnswer:", "answer": "7"}

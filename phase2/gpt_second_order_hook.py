@@ -29,7 +29,7 @@ class GptSecondOrderHook:
         self.device = device
         self.coefficient = coefficient
         self.handles: list[torch.utils.hooks.RemovableHandle] = []
-        self.num_layers = len(model.transformer.h)
+        self.num_layers = len(model.model.layers)
         self.post_activation: Optional[torch.Tensor] = None
         self.ln1_stats: List[Optional[LayerNormStats]] = [None] * self.num_layers
         self.final_ln_stats: Optional[LayerNormStats] = None
@@ -39,24 +39,24 @@ class GptSecondOrderHook:
         self._register_hooks()
 
     def _register_hooks(self) -> None:
-        target_block = self.model.transformer.h[self.mlp_layer]
+        target_block = self.model.model.layers[self.mlp_layer]
         self.handles.append(
-            target_block.mlp.act.register_forward_hook(self._store_post_activation)
+            target_block.mlp.act_fn.register_forward_hook(self._store_post_activation)
         )
-        for idx, block in enumerate(self.model.transformer.h):
+        for idx, block in enumerate(self.model.model.layers):
             self.handles.append(
-                block.ln_1.register_forward_pre_hook(
+                block.input_layernorm.register_forward_pre_hook(
                     self._make_layer_norm_logger(idx)
                 )
             )
         self.handles.append(
-            self.model.transformer.ln_f.register_forward_pre_hook(
+            self.model.model.norm.register_forward_pre_hook(
                 self._store_final_ln_stats
             )
         )
-        for idx, block in enumerate(self.model.transformer.h):
+        for idx, block in enumerate(self.model.model.layers):
             self.handles.append(
-                block.attn.register_forward_hook(self._make_attention_logger(idx))
+                block.self_attn.register_forward_hook(self._make_attention_logger(idx))
             )
 
     def remove(self) -> None:

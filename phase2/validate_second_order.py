@@ -41,7 +41,7 @@ def parse_args() -> argparse.Namespace:
 
 
 def zero_mlp_context(model, layer_idx: int):
-    block = model.transformer.h[layer_idx]
+    block = model.model.layers[layer_idx]
 
     def hook(_module, _inputs, output):
         return torch.zeros_like(output)
@@ -60,7 +60,7 @@ def compute_second_order_vectors(
     hook.to_device()
     neuron_indices = neuron_indices.to(hook.device)
     post_activation = torch.index_select(hook.post_activation, dim=-1, index=neuron_indices)
-    proj_weight = model.transformer.h[hook.mlp_layer].mlp.c_proj.weight[neuron_indices].to(hook.device)
+    proj_weight = model.model.layers[hook.mlp_layer].mlp.down_proj.weight[neuron_indices].to(hook.device)
     mlp_outputs = apply_mlp_post(post_activation, proj_weight)
     lengths = attention_mask.sum(dim=-1) - 1
     lengths = lengths.clamp(min=0).to(torch.long)
@@ -70,12 +70,12 @@ def compute_second_order_vectors(
         stats = hook.ln1_stats[layer_idx]
         if stats is None:
             continue
-        ln_module = model.transformer.h[layer_idx].ln_1
+        ln_module = model.model.layers[layer_idx].input_layernorm
         normalized = apply_layer_norm_linear(mlp_outputs, stats, ln_module)
         attn_probs = hook.attn_maps[:, layer_idx]
-        attn_module = model.transformer.h[layer_idx].attn
+        attn_module = model.model.layers[layer_idx].self_attn
         attention_output = attention_to_final_token(normalized, attn_probs, attn_module, lengths)
-        final_norm = apply_final_layer_norm(attention_output, hook.final_ln_stats, model.transformer.ln_f, lengths)
+        final_norm = apply_final_layer_norm(attention_output, hook.final_ln_stats, model.model.norm, lengths)
         contributions.append(final_norm)
     if not contributions:
         summed = torch.zeros(

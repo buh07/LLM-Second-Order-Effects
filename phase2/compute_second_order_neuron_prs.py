@@ -53,7 +53,7 @@ def load_examples(args: argparse.Namespace) -> List[MathExample]:
 
 
 def select_neuron_indices(args: argparse.Namespace, model) -> List[int]:
-    width = model.transformer.h[args.mlp_layer].mlp.c_proj.weight.shape[0]
+    width = model.model.layers[args.mlp_layer].mlp.down_proj.weight.shape[0]
     if args.neuron_indices_path:
         data = json.loads(Path(args.neuron_indices_path).read_text())
         layer_key = str(args.mlp_layer)
@@ -95,7 +95,7 @@ def compute_batch_scores(
     neuron_indices = neuron_indices.to(hook.device)
     post_activation = torch.index_select(hook.post_activation, dim=-1, index=neuron_indices)
 
-    proj_weight = model.transformer.h[hook.mlp_layer].mlp.c_proj.weight[neuron_indices].to(hook.device)
+    proj_weight = model.model.layers[hook.mlp_layer].mlp.down_proj.weight[neuron_indices].to(hook.device)
     mlp_outputs = apply_mlp_post(post_activation, proj_weight)
 
     lengths = attention_mask.sum(dim=-1) - 1
@@ -106,12 +106,12 @@ def compute_batch_scores(
         stats = hook.ln1_stats[layer_idx]
         if stats is None:
             continue
-        ln_module = model.transformer.h[layer_idx].ln_1
+        ln_module = model.model.layers[layer_idx].input_layernorm
         normalized = apply_layer_norm_linear(mlp_outputs, stats, ln_module)
         attn_probs = hook.attn_maps[layer_idx]
-        attn_module = model.transformer.h[layer_idx].attn
+        attn_module = model.model.layers[layer_idx].self_attn
         attention_output = attention_to_final_token(normalized, attn_probs, attn_module, lengths)
-        final_norm = apply_final_layer_norm(attention_output, hook.final_ln_stats, model.transformer.ln_f, lengths)
+        final_norm = apply_final_layer_norm(attention_output, hook.final_ln_stats, model.model.norm, lengths)
         contributions.append(final_norm)
     if not contributions:
         summed = torch.zeros(batches, len(neuron_indices), model.config.hidden_size, device=hook.device)

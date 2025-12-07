@@ -106,7 +106,9 @@ def compute_representations(args: argparse.Namespace) -> None:
     model.to(args.device)
     model.eval()
 
-    hidden_size = getattr(model.config, "hidden_size", getattr(model.config, "n_embd"))
+    hidden_size = getattr(model.config, "hidden_size", getattr(model.config, "n_embd", None))
+    if hidden_size is None:
+        raise ValueError(f"Could not determine hidden_size from model config")
     output_dir = ensure_dir(Path(args.output_dir))
     prefix = f"{args.dataset}_{args.split}_{clean_model_name(args.model_name)}"
 

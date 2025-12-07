@@ -38,12 +38,12 @@ def compute_average_loss(
 ) -> float:
     hook_handle = None
     if hook_layer is not None:
-        block = model.transformer.h[hook_layer]
+        layer = model.model.layers[hook_layer]
 
         def zero_mlp_output(_module, _inputs, output):
             return torch.zeros_like(output)
 
-        hook_handle = block.mlp.register_forward_hook(zero_mlp_output)
+        hook_handle = layer.mlp.register_forward_hook(zero_mlp_output)
 
     total_loss = 0.0
     total_tokens = 0
@@ -85,7 +85,7 @@ def main() -> None:
     baseline_loss = compute_average_loss(model, tokenizer, data, device)
     results = [{"layer": None, "loss": baseline_loss, "delta": 0.0}]
 
-    for layer_idx in range(len(model.transformer.h)):
+    for layer_idx in range(len(model.model.layers)):
         ablated_loss = compute_average_loss(model, tokenizer, data, device, hook_layer=layer_idx)
         results.append(
             {

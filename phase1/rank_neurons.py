@@ -20,12 +20,13 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--sample_size", type=int, default=512)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--top_k", type=int, default=100)
+    parser.add_argument("--device", type=str, default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--output_json", type=str, default="phase1_outputs/neuron_ranking.json")
     return parser.parse_args()
 
 
 def get_target_layers(model, spec: str) -> List[int]:
-    total_layers = len(model.transformer.h)
+    total_layers = len(model.model.layers)
     if spec.lower() == "all":
         return list(range(total_layers))
     indices = [int(idx.strip()) for idx in spec.split(",") if idx.strip()]
@@ -42,8 +43,8 @@ def record_stats(model, tokenizer, examples: List[MathExample], layers: List[int
     handles = []
 
     for layer in layers:
-        block = model.transformer.h[layer]
-        proj_norm = block.mlp.c_proj.weight.detach().norm(dim=0).cpu()
+        layer_module = model.model.layers[layer]
+        proj_norm = layer_module.mlp.down_proj.weight.detach().norm(dim=0).cpu()
         intermediate_size = proj_norm.shape[0]
         stats[layer] = {
             "sum_abs": torch.zeros(intermediate_size),
@@ -63,7 +64,7 @@ def record_stats(model, tokenizer, examples: List[MathExample], layers: List[int
 
             return hook
 
-        handle = block.mlp.c_fc.register_forward_hook(make_hook(layer, proj_norm))
+        handle = layer_module.mlp.up_proj.register_forward_hook(make_hook(layer, proj_norm))
         handles.append(handle)
 
     for example in examples:
