@@ -15,7 +15,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--dataset", type=str, default="mawps")
     parser.add_argument("--split", type=str, default="val")
     parser.add_argument("--datasets_root", type=str, default="datasets")
-    parser.add_argument("--model_name", type=str, default="gpt2")
+    parser.add_argument("--model_name", type=str, default="EleutherAI/pythia-1.4b")
     parser.add_argument("--device", type=str, default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--sample_size", type=int, default=256)
     parser.add_argument("--seed", type=int, default=0)
@@ -38,7 +38,7 @@ def compute_average_loss(
 ) -> float:
     hook_handle = None
     if hook_layer is not None:
-        block = model.transformer.h[hook_layer]
+        block = model.gpt_neox.layers[hook_layer]
 
         def zero_mlp_output(_module, _inputs, output):
             return torch.zeros_like(output)
@@ -85,7 +85,7 @@ def main() -> None:
     baseline_loss = compute_average_loss(model, tokenizer, data, device)
     results = [{"layer": None, "loss": baseline_loss, "delta": 0.0}]
 
-    for layer_idx in range(len(model.transformer.h)):
+    for layer_idx in range(len(model.gpt_neox.layers)):
         ablated_loss = compute_average_loss(model, tokenizer, data, device, hook_layer=layer_idx)
         results.append(
             {

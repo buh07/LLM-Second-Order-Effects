@@ -15,7 +15,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--dataset", type=str, default="mawps")
     parser.add_argument("--split", type=str, default="train")
     parser.add_argument("--datasets_root", type=str, default="datasets")
-    parser.add_argument("--model_name", type=str, default="gpt2")
+    parser.add_argument("--model_name", type=str, default="EleutherAI/pythia-1.4b")
     parser.add_argument("--layers", type=str, default="all", help="Comma-separated layer indices or 'all'")
     parser.add_argument("--sample_size", type=int, default=512)
     parser.add_argument("--seed", type=int, default=0)
@@ -25,7 +25,7 @@ def parse_args() -> argparse.Namespace:
 
 
 def get_target_layers(model, spec: str) -> List[int]:
-    total_layers = len(model.transformer.h)
+    total_layers = len(model.gpt_neox.layers)
     if spec.lower() == "all":
         return list(range(total_layers))
     indices = [int(idx.strip()) for idx in spec.split(",") if idx.strip()]
@@ -42,8 +42,8 @@ def record_stats(model, tokenizer, examples: List[MathExample], layers: List[int
     handles = []
 
     for layer in layers:
-        block = model.transformer.h[layer]
-        proj_norm = block.mlp.c_proj.weight.detach().norm(dim=0).cpu()
+        block = model.gpt_neox.layers[layer]
+        proj_norm = block.mlp.dense_4h_to_h.weight.detach().norm(dim=0).cpu()
         intermediate_size = proj_norm.shape[0]
         stats[layer] = {
             "sum_abs": torch.zeros(intermediate_size),
@@ -63,7 +63,7 @@ def record_stats(model, tokenizer, examples: List[MathExample], layers: List[int
 
             return hook
 
-        handle = block.mlp.c_fc.register_forward_hook(make_hook(layer, proj_norm))
+        handle = block.mlp.dense_h_to_4h.register_forward_hook(make_hook(layer, proj_norm))
         handles.append(handle)
 
     for example in examples:

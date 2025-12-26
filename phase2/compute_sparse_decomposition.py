@@ -16,7 +16,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Sparse decomposition for LLM neuron PCs")
     parser.add_argument("--dataset", type=str, default="mawps")
     parser.add_argument("--split", type=str, default="train")
-    parser.add_argument("--model_name", type=str, default="gpt2")
+    parser.add_argument("--model_name", type=str, default="EleutherAI/pythia-1.4b")
     parser.add_argument("--mlp_layer", type=int, default=9)
     parser.add_argument("--components", type=int, default=32)
     parser.add_argument("--transform_alpha", type=float, default=1.0)

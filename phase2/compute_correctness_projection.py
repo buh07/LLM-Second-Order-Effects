@@ -24,7 +24,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--dataset", type=str, default="mawps")
     parser.add_argument("--split", type=str, default="train")
     parser.add_argument("--datasets_root", type=str, default="datasets")
-    parser.add_argument("--model_name", type=str, default="gpt2")
+    parser.add_argument("--model_name", type=str, default="EleutherAI/pythia-1.4b")
     parser.add_argument("--device", type=str, default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--batch_size", type=int, default=8)
     parser.add_argument("--max_length", type=int, default=256, help="Tokenization length (must match representations step)")

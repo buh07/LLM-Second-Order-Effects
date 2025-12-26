@@ -8,11 +8,11 @@ from phase2.gpt_second_order_hook import LayerNormStats
 
 
 def apply_mlp_post(post_activation: torch.Tensor, proj_weight: torch.Tensor) -> torch.Tensor:
-    """Project post-activation neuron outputs through c_proj.
+    """Project post-activation neuron outputs through dense_4h_to_h.
 
     Args:
         post_activation: Tensor with shape [B, T, neurons].
-        proj_weight: Selected rows from c_proj.weight [neurons, hidden_dim].
+        proj_weight: Selected rows from dense_4h_to_h.weight [neurons, hidden_dim].
 
     Returns:
         Tensor with shape [B, T, neurons, hidden_dim].
@@ -49,7 +49,7 @@ def attention_to_final_token(
     Args:
         tensor: [B, T, neurons, hidden_dim], normalized residual stream.
         attn_probs: [B, heads, seq, seq] attention maps.
-        attn_module: GPT2Attention module for the layer.
+        attn_module: Attention module for the layer.
         target_positions: [B] indices of the final token per example.
 
     Returns:
@@ -58,10 +58,12 @@ def attention_to_final_token(
     """
 
     hidden_size = tensor.shape[-1]
-    num_heads = attn_module.num_heads
+    # Infer num_heads from attention probs shape [B, heads, seq, seq]
+    num_heads = attn_probs.shape[1]
     head_dim = hidden_size // num_heads
 
-    v_weight = attn_module.c_attn.weight[:, 2 * hidden_size :]
+    # Pythia uses query_key_value with shape [3*hidden, hidden] (transposed from GPT-2)
+    v_weight = attn_module.query_key_value.weight[2 * hidden_size :, :]
     value = torch.einsum("btnh,hk->btnk", tensor, v_weight)
     value = value.view(tensor.shape[0], tensor.shape[1], tensor.shape[2], num_heads, head_dim)
     value = value.permute(0, 3, 1, 2, 4)  # [B, heads, T, neurons, head_dim]
@@ -75,7 +77,7 @@ def attention_to_final_token(
     context = torch.einsum("bht,bhtnd->bhnd", weights, value)
     context = context.permute(0, 2, 1, 3).contiguous().view(batch_size, tensor.shape[2], hidden_size)
 
-    projected = torch.einsum("bnh,hk->bnk", context, attn_module.c_proj.weight)
+    projected = torch.einsum("bnh,hk->bnk", context, attn_module.dense.weight)
     return projected
 
 

@@ -17,7 +17,7 @@ from phase2.utils import clean_model_name, ensure_dir
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Embed math/logic lexicon entries")
     parser.add_argument("--lexicon_path", type=str, default="phase2/math_lexicon.txt")
-    parser.add_argument("--model_name", type=str, default="gpt2")
+    parser.add_argument("--model_name", type=str, default="EleutherAI/pythia-1.4b")
     parser.add_argument("--device", type=str, default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--batch_size", type=int, default=32)
     parser.add_argument("--max_length", type=int, default=64)

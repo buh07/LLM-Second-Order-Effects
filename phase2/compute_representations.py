@@ -27,13 +27,13 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--dataset", type=str, default="mawps")
     parser.add_argument("--split", type=str, default="train")
     parser.add_argument("--datasets_root", type=str, default="datasets")
-    parser.add_argument("--model_name", type=str, default="gpt2")
+    parser.add_argument("--model_name", type=str, default="EleutherAI/pythia-1.4b")
     parser.add_argument("--device", type=str, default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--batch_size", type=int, default=16)
     parser.add_argument("--max_length", type=int, default=256)
     parser.add_argument("--sample_size", type=int, default=0, help="Optional limit on dataset size")
     parser.add_argument("--prompt_template", type=str, default=DEFAULT_PROMPT_TEMPLATE)
-    parser.add_argument("--output_dir", type=str, default="phase2_outputs")
+    parser.add_argument("--output_dir", type=str, default="phase2_outputs_pythia")
     parser.add_argument("--normalize", action="store_true", help="Normalize token representations to unit norm")
     parser.add_argument("--no-normalize", dest="normalize", action="store_false")
     parser.set_defaults(normalize=True)
@@ -106,7 +106,8 @@ def compute_representations(args: argparse.Namespace) -> None:
     model.to(args.device)
     model.eval()
 
-    hidden_size = getattr(model.config, "hidden_size", getattr(model.config, "n_embd"))
+    # Pythia uses hidden_size, GPT-2 uses n_embd
+    hidden_size = getattr(model.config, "hidden_size", None) or getattr(model.config, "n_embd", None)
     output_dir = ensure_dir(Path(args.output_dir))
     prefix = f"{args.dataset}_{args.split}_{clean_model_name(args.model_name)}"
 
