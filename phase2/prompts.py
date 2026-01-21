@@ -9,10 +9,9 @@ from llm_datasets.math_dataset_loader import MathExample
 
 
 DEFAULT_PROMPT_TEMPLATE = (
-    "Solve the problem carefully. Use one or two short sentences to show the math, "
-    "then finish with a line formatted exactly as 'Final Answer: <number>'.\n"
+    "Solve the problem briefly and respond with a single line 'Final Answer: <number>'.\n"
     "Problem: {problem}\n"
-    "Reasoning:"
+    "Final Answer:"
 )
 
 

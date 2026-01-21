@@ -42,10 +42,9 @@ def build_prompt(example: MathExample) -> str:
             "Answer:"
         )
     return (
-        "Solve the problem carefully. Use one or two short sentences to show the math, "
-        "then finish with a line formatted exactly as 'Final Answer: <number>'.\n"
+        "Solve the problem briefly and respond with a single line 'Final Answer: <number>'.\n"
         f"Problem: {example.prompt.strip()}\n"
-        "Reasoning:"
+        "Final Answer:"
     )
 
 

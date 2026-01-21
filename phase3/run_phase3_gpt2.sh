@@ -12,13 +12,16 @@ export PYTHONPATH="${ROOT_DIR}${PYTHONPATH:+:${PYTHONPATH}}"
 export TOKENIZERS_PARALLELISM="false"
 
 DATASET="mawps"
-MODEL_NAME="gpt2"
-MLP_LAYER=8
+MODEL_NAME="gpt2-large"
+# GPT-2 Large has 36 layers; focus near the top of the stack for richer reasoning signals.
+MLP_LAYER=30
 SAMPLE_SIZE=256
 MAX_LENGTH=256
 MAX_NEW_TOKENS=64
-BATCH_SIZE_REP=8
-NEURON_LIMIT=64
+# Increase capacity but keep memory manageable for the 774M parameter model.
+BATCH_SIZE_REP=2
+# Expand neuron sampling in proportion to the larger MLP width.
+NEURON_LIMIT=256
 OMP_COMPONENTS=16
 PROMPT_TEMPLATE="$(cat <<'EOF'
 Solve the problem carefully. Use one or two short sentences to show the math, then finish with a line formatted exactly as 'Final Answer: <number>'.
