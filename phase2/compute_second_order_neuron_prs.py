@@ -13,6 +13,7 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 
 from llm_datasets.math_dataset_loader import MathDatasetLoader, MathExample
 from phase2.gpt_second_order_hook import GptSecondOrderHook
+from phase2.model_adapter import get_transformer_adapter
 from phase2.prompts import DEFAULT_PROMPT_TEMPLATE, build_inference_prompt
 from phase2.second_order_math import (
     apply_final_layer_norm,
@@ -52,8 +53,11 @@ def load_examples(args: argparse.Namespace) -> List[MathExample]:
     return examples
 
 
-def select_neuron_indices(args: argparse.Namespace, model) -> List[int]:
-    width = model.transformer.h[args.mlp_layer].mlp.c_proj.weight.shape[0]
+def select_neuron_indices(args: argparse.Namespace, model, adapter) -> List[int]:
+    blocks = adapter.blocks()
+    if args.mlp_layer >= len(blocks):
+        raise ValueError(f"Requested mlp_layer {args.mlp_layer} but model has {len(blocks)} blocks")
+    width = adapter.mlp_width(blocks[args.mlp_layer])
     if args.neuron_indices_path:
         data = json.loads(Path(args.neuron_indices_path).read_text())
         layer_key = str(args.mlp_layer)
@@ -80,8 +84,8 @@ def encode_batch(tokenizer, prompts: List[str], max_length: int, device: torch.d
 
 
 def compute_batch_scores(
-    model,
     hook: GptSecondOrderHook,
+    adapter,
     attention_mask: torch.Tensor,
     neuron_indices: torch.Tensor,
     correctness_direction: torch.Tensor,
@@ -95,7 +99,8 @@ def compute_batch_scores(
     neuron_indices = neuron_indices.to(hook.device)
     post_activation = torch.index_select(hook.post_activation, dim=-1, index=neuron_indices)
 
-    proj_weight = model.transformer.h[hook.mlp_layer].mlp.c_proj.weight[neuron_indices].to(hook.device)
+    target_block = hook.blocks[hook.mlp_layer]
+    proj_weight = adapter.mlp_proj_weight(target_block, neuron_indices).to(hook.device)
     mlp_outputs = apply_mlp_post(post_activation, proj_weight)
 
     lengths = attention_mask.sum(dim=-1) - 1
@@ -103,15 +108,21 @@ def compute_batch_scores(
     contributions = []
     batches = mlp_outputs.shape[0]
     for layer_idx in range(hook.mlp_layer + 1, hook.num_layers):
+        block = hook.blocks[layer_idx]
         stats = hook.ln1_stats[layer_idx]
         if stats is None:
             continue
-        ln_module = model.transformer.h[layer_idx].ln_1
+        ln_module = adapter.pre_layer_norm(block)
         normalized = apply_layer_norm_linear(mlp_outputs, stats, ln_module)
         attn_probs = hook.attn_maps[layer_idx]
-        attn_module = model.transformer.h[layer_idx].attn
-        attention_output = attention_to_final_token(normalized, attn_probs, attn_module, lengths)
-        final_norm = apply_final_layer_norm(attention_output, hook.final_ln_stats, model.transformer.ln_f, lengths)
+        attn_module = adapter.attention_module(block)
+        attention_output = attention_to_final_token(normalized, attn_probs, attn_module, adapter, lengths)
+        final_norm = apply_final_layer_norm(
+            attention_output,
+            hook.final_ln_stats,
+            adapter.final_layer_norm(),
+            lengths,
+        )
         contributions.append(final_norm)
     if not contributions:
         summed = torch.zeros(batches, len(neuron_indices), model.config.hidden_size, device=hook.device)
@@ -130,10 +141,10 @@ def main() -> None:
     if not examples:
         raise RuntimeError("Dataset selection yielded zero examples.")
 
-    tokenizer = AutoTokenizer.from_pretrained(args.model_name)
+    tokenizer = AutoTokenizer.from_pretrained(args.model_name, trust_remote_code=True)
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
-    model = AutoModelForCausalLM.from_pretrained(args.model_name)
+    model = AutoModelForCausalLM.from_pretrained(args.model_name, trust_remote_code=True)
     model.to(device)
     model.eval()
     if hasattr(model, "set_attn_implementation"):
@@ -143,10 +154,11 @@ def main() -> None:
     model.config.output_attentions = True
     model.config.use_cache = False
 
-    neuron_indices = torch.tensor(select_neuron_indices(args, model), dtype=torch.long)
+    adapter = get_transformer_adapter(model)
+    neuron_indices = torch.tensor(select_neuron_indices(args, model, adapter), dtype=torch.long)
     direction = torch.from_numpy(np.load(args.correctness_direction)).to(device)
 
-    hook = GptSecondOrderHook(model, args.mlp_layer, device, coefficient=args.coefficient)
+    hook = GptSecondOrderHook(model, adapter, args.mlp_layer, device, coefficient=args.coefficient)
 
     outputs = []
     projected_scores = []
@@ -166,8 +178,8 @@ def main() -> None:
                 use_cache=False,
             )
         batch_vectors, batch_scores = compute_batch_scores(
-            model,
             hook,
+            adapter,
             encoded["attention_mask"],
             neuron_indices,
             direction,

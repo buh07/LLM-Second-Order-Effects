@@ -5,6 +5,7 @@ from __future__ import annotations
 import torch
 
 from phase2.gpt_second_order_hook import LayerNormStats
+from phase2.model_adapter import BaseAdapter
 
 
 def apply_mlp_post(post_activation: torch.Tensor, proj_weight: torch.Tensor) -> torch.Tensor:
@@ -42,6 +43,7 @@ def attention_to_final_token(
     tensor: torch.Tensor,
     attn_probs: torch.Tensor,
     attn_module,
+    adapter: BaseAdapter,
     target_positions: torch.Tensor,
 ) -> torch.Tensor:
     """Propagate neuron contributions through a single attention layer.
@@ -58,10 +60,10 @@ def attention_to_final_token(
     """
 
     hidden_size = tensor.shape[-1]
-    num_heads = attn_module.num_heads
+    num_heads = adapter.attention_num_heads(attn_module)
     head_dim = hidden_size // num_heads
 
-    v_weight = attn_module.c_attn.weight[:, 2 * hidden_size :]
+    v_weight = adapter.attention_value_weight(attn_module)
     value = torch.einsum("btnh,hk->btnk", tensor, v_weight)
     value = value.view(tensor.shape[0], tensor.shape[1], tensor.shape[2], num_heads, head_dim)
     value = value.permute(0, 3, 1, 2, 4)  # [B, heads, T, neurons, head_dim]
@@ -75,7 +77,8 @@ def attention_to_final_token(
     context = torch.einsum("bht,bhtnd->bhnd", weights, value)
     context = context.permute(0, 2, 1, 3).contiguous().view(batch_size, tensor.shape[2], hidden_size)
 
-    projected = torch.einsum("bnh,hk->bnk", context, attn_module.c_proj.weight)
+    proj_weight = adapter.attention_output_weight(attn_module)
+    projected = torch.einsum("bnh,hk->bnk", context, proj_weight)
     return projected
 
 

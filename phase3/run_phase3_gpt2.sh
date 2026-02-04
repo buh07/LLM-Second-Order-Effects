@@ -12,15 +12,15 @@ export PYTHONPATH="${ROOT_DIR}${PYTHONPATH:+:${PYTHONPATH}}"
 export TOKENIZERS_PARALLELISM="false"
 
 DATASET="mawps"
-MODEL_NAME="gpt2-large"
-# GPT-2 Large has 36 layers; focus near the top of the stack for richer reasoning signals.
-MLP_LAYER=30
+MODEL_NAME="models/models--microsoft--phi-2/snapshots/810d367871c1d460086d9f82db8696f2e0a0fcd0"
+# Phi-2 has 32 transformer blocks; focus on a late MLP layer for second-order capture.
+MLP_LAYER=24
 SAMPLE_SIZE=256
 MAX_LENGTH=256
 MAX_NEW_TOKENS=64
-# Increase capacity but keep memory manageable for the 774M parameter model.
+# Phi-2 is larger than GPT-2 medium; keep batches small to fit activation dumps.
 BATCH_SIZE_REP=2
-# Expand neuron sampling in proportion to the larger MLP width.
+# Capture more neurons to leverage Phi-2's wider MLP.
 NEURON_LIMIT=256
 OMP_COMPONENTS=16
 PROMPT_TEMPLATE="$(cat <<'EOF'
@@ -33,6 +33,9 @@ EOF
 log() {
   echo "[$(date --iso-8601=seconds)] $*"
 }
+
+MODEL_TAG="${MODEL_NAME//\//_}"
+MODEL_TAG="${MODEL_TAG//:/_}"
 
 run_phase1() {
   local split="$1"
@@ -84,7 +87,7 @@ run_correctness_projection() {
 
 run_second_order() {
   local split="$1"
-  local direction="phase2_outputs/${DATASET}_${split}_${MODEL_NAME}_correctness_direction.npy"
+  local direction="phase2_outputs/${DATASET}_${split}_${MODEL_TAG}_correctness_direction.npy"
   log "Phase 2 compute_second_order_neuron_prs (${split})"
   python phase2/compute_second_order_neuron_prs.py \
     --dataset "${DATASET}" \
@@ -102,7 +105,7 @@ run_second_order() {
     --output_dir phase2_outputs
 }
 
-log "=== Phase 3 GPT-2 pipeline start ==="
+log "=== Phase 3 Phi-2 pipeline start ==="
 
 run_phase1 "train"
 run_phase1 "val"
@@ -140,14 +143,14 @@ python phase2/compute_sparse_decomposition.py \
   --model_name "${MODEL_NAME}" \
   --mlp_layer "${MLP_LAYER}" \
   --components "${OMP_COMPONENTS}" \
-  --text_embeddings_path "phase2_outputs/math_lexicon_${MODEL_NAME}.npy" \
+  --text_embeddings_path "phase2_outputs/math_lexicon_${MODEL_TAG}.npy" \
   --lexicon_path phase2/math_lexicon.txt \
-  --pca_path "phase2_outputs/${DATASET}_train_${MODEL_NAME}_layer${MLP_LAYER}_${NEURON_LIMIT}_pca.npy" \
+  --pca_path "phase2_outputs/${DATASET}_train_${MODEL_TAG}_layer${MLP_LAYER}_${NEURON_LIMIT}_pca.npy" \
   --output_dir phase2_outputs \
   --evaluate \
-  --eval_second_order_path "phase2_outputs/${DATASET}_val_${MODEL_NAME}_layer${MLP_LAYER}_second_order_layer${MLP_LAYER}.npy" \
-  --eval_labels_path "phase2_outputs/${DATASET}_val_${MODEL_NAME}_correctness_labels.npy" \
-  --correctness_direction "phase2_outputs/${DATASET}_val_${MODEL_NAME}_correctness_direction.npy"
+  --eval_second_order_path "phase2_outputs/${DATASET}_val_${MODEL_TAG}_layer${MLP_LAYER}_second_order_layer${MLP_LAYER}.npy" \
+  --eval_labels_path "phase2_outputs/${DATASET}_val_${MODEL_TAG}_correctness_labels.npy" \
+  --correctness_direction "phase2_outputs/${DATASET}_val_${MODEL_TAG}_correctness_direction.npy"
 
 log "Phase 2 compute_ablations (val)"
 python phase2/compute_ablations.py \
@@ -162,11 +165,11 @@ python phase2/compute_ablations.py \
   --prompt_template "${PROMPT_TEMPLATE}" \
   --mlp_layer "${MLP_LAYER}" \
   --max_neurons "${NEURON_LIMIT}" \
-  --train_second_order_path "phase2_outputs/${DATASET}_train_${MODEL_NAME}_layer${MLP_LAYER}_second_order_layer${MLP_LAYER}.npy" \
-  --pca_path "phase2_outputs/${DATASET}_train_${MODEL_NAME}_layer${MLP_LAYER}_${NEURON_LIMIT}_pca.npy" \
-  --norm_path "phase2_outputs/${DATASET}_train_${MODEL_NAME}_layer${MLP_LAYER}_${NEURON_LIMIT}_norm.npy" \
-  --correctness_direction "phase2_outputs/${DATASET}_val_${MODEL_NAME}_correctness_direction.npy" \
-  --correctness_labels "phase2_outputs/${DATASET}_val_${MODEL_NAME}_correctness_labels.npy" \
-  --output_json "phase2_outputs/${DATASET}_val_${MODEL_NAME}_ablations.json"
+  --train_second_order_path "phase2_outputs/${DATASET}_train_${MODEL_TAG}_layer${MLP_LAYER}_second_order_layer${MLP_LAYER}.npy" \
+  --pca_path "phase2_outputs/${DATASET}_train_${MODEL_TAG}_layer${MLP_LAYER}_${NEURON_LIMIT}_pca.npy" \
+  --norm_path "phase2_outputs/${DATASET}_train_${MODEL_TAG}_layer${MLP_LAYER}_${NEURON_LIMIT}_norm.npy" \
+  --correctness_direction "phase2_outputs/${DATASET}_val_${MODEL_TAG}_correctness_direction.npy" \
+  --correctness_labels "phase2_outputs/${DATASET}_val_${MODEL_TAG}_correctness_labels.npy" \
+  --output_json "phase2_outputs/${DATASET}_val_${MODEL_TAG}_ablations.json"
 
-log "=== Phase 3 GPT-2 pipeline complete ==="
+log "=== Phase 3 Phi-2 pipeline complete ==="

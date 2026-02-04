@@ -1,4 +1,4 @@
-"""Hook utilities for capturing GPT-style second-order statistics."""
+"""Hook utilities for capturing second-order statistics across transformer variants."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from typing import List, Optional
 
 import torch
 
+from phase2.model_adapter import BaseAdapter
 
 @dataclass
 class LayerNormStats:
@@ -20,16 +21,19 @@ class GptSecondOrderHook:
     def __init__(
         self,
         model,
+        adapter: BaseAdapter,
         mlp_layer: int,
         device: torch.device,
         coefficient: float = 100.0,
     ) -> None:
         self.model = model
+        self.adapter = adapter
         self.mlp_layer = mlp_layer
         self.device = device
         self.coefficient = coefficient
         self.handles: list[torch.utils.hooks.RemovableHandle] = []
-        self.num_layers = len(model.transformer.h)
+        self.blocks = list(adapter.blocks())
+        self.num_layers = len(self.blocks)
         self.post_activation: Optional[torch.Tensor] = None
         self.ln1_stats: List[Optional[LayerNormStats]] = [None] * self.num_layers
         self.final_ln_stats: Optional[LayerNormStats] = None
@@ -39,24 +43,26 @@ class GptSecondOrderHook:
         self._register_hooks()
 
     def _register_hooks(self) -> None:
-        target_block = self.model.transformer.h[self.mlp_layer]
+        target_block = self.blocks[self.mlp_layer]
+        activation_module = self.adapter.mlp_activation_module(target_block)
         self.handles.append(
-            target_block.mlp.act.register_forward_hook(self._store_post_activation)
+            activation_module.register_forward_hook(self._store_post_activation)
         )
-        for idx, block in enumerate(self.model.transformer.h):
+        for idx, block in enumerate(self.blocks):
+            ln_module = self.adapter.pre_layer_norm(block)
             self.handles.append(
-                block.ln_1.register_forward_pre_hook(
+                ln_module.register_forward_pre_hook(
                     self._make_layer_norm_logger(idx)
                 )
             )
+        final_ln = self.adapter.final_layer_norm()
         self.handles.append(
-            self.model.transformer.ln_f.register_forward_pre_hook(
-                self._store_final_ln_stats
-            )
+            final_ln.register_forward_pre_hook(self._store_final_ln_stats)
         )
-        for idx, block in enumerate(self.model.transformer.h):
+        for idx, block in enumerate(self.blocks):
+            attn_module = self.adapter.attention_module(block)
             self.handles.append(
-                block.attn.register_forward_hook(self._make_attention_logger(idx))
+                attn_module.register_forward_hook(self._make_attention_logger(idx))
             )
 
     def remove(self) -> None:

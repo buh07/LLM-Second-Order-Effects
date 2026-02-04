@@ -13,6 +13,7 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 from llm_datasets.math_dataset_loader import MathDatasetLoader, MathExample
 from phase2.compute_second_order_neuron_prs import encode_batch, load_examples, select_neuron_indices
 from phase2.gpt_second_order_hook import GptSecondOrderHook
+from phase2.model_adapter import get_transformer_adapter
 from phase2.second_order_math import (
     apply_final_layer_norm,
     apply_layer_norm_linear,
@@ -55,8 +56,8 @@ def load_mean_vectors(train_path: Path, neuron_indices: np.ndarray | None = None
 
 
 def compute_second_order_vectors(
-    model,
     hook: GptSecondOrderHook,
+    adapter,
     attention_mask: torch.Tensor,
     neuron_indices: torch.Tensor,
     final_hidden_states: torch.Tensor,
@@ -64,28 +65,35 @@ def compute_second_order_vectors(
     hook.to_device()
     neuron_indices = neuron_indices.to(hook.device)
     post_activation = torch.index_select(hook.post_activation, dim=-1, index=neuron_indices)
-    proj_weight = model.transformer.h[hook.mlp_layer].mlp.c_proj.weight[neuron_indices].to(hook.device)
+    target_block = hook.blocks[hook.mlp_layer]
+    proj_weight = adapter.mlp_proj_weight(target_block, neuron_indices).to(hook.device)
     mlp_outputs = apply_mlp_post(post_activation, proj_weight)
     lengths = attention_mask.sum(dim=-1) - 1
     lengths = lengths.clamp(min=0).to(torch.long)
 
     contributions = []
     for layer_idx in range(hook.mlp_layer + 1, hook.num_layers):
+        block = hook.blocks[layer_idx]
         stats = hook.ln1_stats[layer_idx]
         if stats is None:
             continue
-        ln_module = model.transformer.h[layer_idx].ln_1
+        ln_module = adapter.pre_layer_norm(block)
         normalized = apply_layer_norm_linear(mlp_outputs, stats, ln_module)
         attn_probs = hook.attn_maps[layer_idx]
-        attn_module = model.transformer.h[layer_idx].attn
-        attention_output = attention_to_final_token(normalized, attn_probs, attn_module, lengths)
-        final_norm = apply_final_layer_norm(attention_output, hook.final_ln_stats, model.transformer.ln_f, lengths)
+        attn_module = adapter.attention_module(block)
+        attention_output = attention_to_final_token(normalized, attn_probs, attn_module, adapter, lengths)
+        final_norm = apply_final_layer_norm(
+            attention_output,
+            hook.final_ln_stats,
+            adapter.final_layer_norm(),
+            lengths,
+        )
         contributions.append(final_norm)
     if not contributions:
         summed = torch.zeros(
             mlp_outputs.shape[0],
             len(neuron_indices),
-            model.config.hidden_size,
+            adapter.hidden_size,
             device=hook.device,
         )
     else:
@@ -113,10 +121,10 @@ def main() -> None:
     if args.sample_size and args.sample_size > 0:
         examples = examples[: min(args.sample_size, len(examples))]
 
-    tokenizer = AutoTokenizer.from_pretrained(args.model_name)
+    tokenizer = AutoTokenizer.from_pretrained(args.model_name, trust_remote_code=True)
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
-    model = AutoModelForCausalLM.from_pretrained(args.model_name)
+    model = AutoModelForCausalLM.from_pretrained(args.model_name, trust_remote_code=True)
     model.to(args.device)
     model.eval()
     if hasattr(model, "set_attn_implementation"):
@@ -126,16 +134,17 @@ def main() -> None:
     model.config.output_attentions = True
     model.config.use_cache = False
 
+    adapter = get_transformer_adapter(model)
     direction = np.load(args.correctness_direction)
     labels = np.load(args.correctness_labels)[: len(examples)]
-    neuron_list = select_neuron_indices(args, model)
+    neuron_list = select_neuron_indices(args, model, adapter)
     normalized_indices = np.array(neuron_list)
     neuron_indices = torch.tensor(neuron_list, dtype=torch.long)
     mean_vectors = load_mean_vectors(Path(args.train_second_order_path), normalized_indices)
     pca_vectors = np.load(args.pca_path)[normalized_indices]
     significant_mask = select_masks(Path(args.norm_path), args.norm_percentile, normalized_indices)
 
-    hook = GptSecondOrderHook(model, args.mlp_layer, torch.device(args.device), coefficient=args.coefficient)
+    hook = GptSecondOrderHook(model, adapter, args.mlp_layer, torch.device(args.device), coefficient=args.coefficient)
     baseline_logits = []
     ablated_logits = {"mean": [], "remove_significant": [], "remove_insignificant": [], "rank1": []}
 
@@ -152,8 +161,8 @@ def main() -> None:
                 use_cache=False,
             )
         contributions = compute_second_order_vectors(
-            model,
             hook,
+            adapter,
             encoded["attention_mask"],
             neuron_indices,
             outputs.hidden_states[-1][:, -1, :],

@@ -124,10 +124,10 @@ def main() -> None:
     if args.sample_size and args.sample_size > 0:
         data = data[: min(args.sample_size, len(data))]
 
-    tokenizer = AutoTokenizer.from_pretrained(args.model_name)
+    tokenizer = AutoTokenizer.from_pretrained(args.model_name, trust_remote_code=True)
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
-    model = AutoModelForCausalLM.from_pretrained(args.model_name)
+    model = AutoModelForCausalLM.from_pretrained(args.model_name, trust_remote_code=True)
     model.to(args.device)
     model.eval()
 
