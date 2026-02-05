@@ -71,3 +71,4 @@ phase2_outputs/
 phase3_gpt2.log*
 datasets/camel_ai_math
 datasets/garrethlee_MAWPS
+datasets/
